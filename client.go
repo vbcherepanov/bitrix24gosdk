@@ -162,7 +162,7 @@ func (c *Client) doRequest(ctx context.Context, method string, params map[string
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -303,7 +303,7 @@ func (c *Client) RefreshAccessToken(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("refresh request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -444,7 +444,7 @@ func (c *Client) CallRaw(ctx context.Context, method string, jsonBody []byte) (*
 		c.breaker.Failure()
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

@@ -117,6 +117,9 @@ func (b *Breaker) Success() {
 			b.halfOpenAttempts = 0
 			b.halfOpenSuccess = 0
 		}
+
+	case StateOpen:
+		// No action needed - requests are rejected in Open state
 	}
 }
 
