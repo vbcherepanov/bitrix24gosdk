@@ -27,9 +27,21 @@ func WithWebhook(webhookURL string) Option {
 }
 
 // WithOAuth configures OAuth authentication.
+// domain should be the full portal name (e.g., "mycompany" for mycompany.bitrix24.ru)
+// For non-.ru domains, use WithOAuthFull instead.
 func WithOAuth(domain, accessToken string) Option {
 	return func(c *Client) {
 		c.baseURL = "https://" + domain + ".bitrix24.ru/rest/"
+		c.accessToken = accessToken
+		c.authType = AuthTypeOAuth
+	}
+}
+
+// WithOAuthFull configures OAuth authentication with full domain.
+// portalDomain should be the complete domain (e.g., "mycompany.bitrix24.com")
+func WithOAuthFull(portalDomain, accessToken string) Option {
+	return func(c *Client) {
+		c.baseURL = "https://" + portalDomain + "/rest/"
 		c.accessToken = accessToken
 		c.authType = AuthTypeOAuth
 	}

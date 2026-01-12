@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 
 	"github.com/vbcherepanov/bitrix24gosdk/internal/constants"
 )
@@ -158,10 +159,8 @@ func Execute(ctx context.Context, caller Caller, req *Request) (*Response, error
 	}
 
 	var batchResp Response
-	if err := json.Unmarshal(result, &batchResp.Results); err != nil {
-		if err := json.Unmarshal(result, &batchResp); err != nil {
-			return nil, fmt.Errorf("failed to parse batch response: %w", err)
-		}
+	if err := json.Unmarshal(result, &batchResp); err != nil {
+		return nil, fmt.Errorf("failed to parse batch response: %w", err)
 	}
 	batchResp.Time = respTime
 
@@ -239,18 +238,18 @@ func encodeParams(params map[string]any) string {
 func encodeParam(key string, val any) string {
 	switch v := val.(type) {
 	case string:
-		return fmt.Sprintf("%s=%s", key, v)
+		return url.QueryEscape(key) + "=" + url.QueryEscape(v)
 	case int:
-		return fmt.Sprintf("%s=%d", key, v)
+		return url.QueryEscape(key) + "=" + fmt.Sprintf("%d", v)
 	case int64:
-		return fmt.Sprintf("%s=%d", key, v)
+		return url.QueryEscape(key) + "=" + fmt.Sprintf("%d", v)
 	case float64:
-		return fmt.Sprintf("%s=%g", key, v)
+		return url.QueryEscape(key) + "=" + fmt.Sprintf("%g", v)
 	case bool:
 		if v {
-			return fmt.Sprintf("%s=1", key)
+			return url.QueryEscape(key) + "=1"
 		}
-		return fmt.Sprintf("%s=0", key)
+		return url.QueryEscape(key) + "=0"
 	case map[string]any:
 		result := ""
 		for k, vv := range v {
@@ -271,7 +270,7 @@ func encodeParam(key string, val any) string {
 		return result
 	default:
 		jsonBytes, _ := json.Marshal(v)
-		return fmt.Sprintf("%s=%s", key, string(jsonBytes))
+		return url.QueryEscape(key) + "=" + url.QueryEscape(string(jsonBytes))
 	}
 }
 

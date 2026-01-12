@@ -421,14 +421,48 @@ func (c *Client) CallJSON(ctx context.Context, method string, params map[string]
 
 // CallRaw makes an API call with raw JSON body.
 func (c *Client) CallRaw(ctx context.Context, method string, jsonBody []byte) (*Response, error) {
-	if !c.breaker.Allow() {
-		return nil, ErrCircuitOpen
+	return c.CallRawWithRetry(ctx, method, jsonBody, constants.MaxRetries)
+}
+
+// CallRawWithRetry makes an API call with raw JSON body and custom retry count.
+func (c *Client) CallRawWithRetry(ctx context.Context, method string, jsonBody []byte, maxRetries int) (*Response, error) {
+	var lastErr error
+
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if !c.breaker.Allow() {
+			return nil, ErrCircuitOpen
+		}
+
+		if err := c.throttler.Acquire(ctx); err != nil {
+			return nil, ErrRateLimitExceeded
+		}
+
+		resp, err := c.doRawRequest(ctx, method, jsonBody)
+		if err != nil {
+			lastErr = err
+
+			if IsRetryableError(err) && attempt < maxRetries {
+				delay := c.calculateRetryDelay(attempt)
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(delay):
+					continue
+				}
+			}
+
+			c.breaker.Failure()
+			return nil, err
+		}
+
+		c.breaker.Success()
+		return resp, nil
 	}
 
-	if err := c.throttler.Acquire(ctx); err != nil {
-		return nil, ErrRateLimitExceeded
-	}
+	return nil, fmt.Errorf("%w: %v", ErrMaxRetriesExceeded, lastErr)
+}
 
+func (c *Client) doRawRequest(ctx context.Context, method string, jsonBody []byte) (*Response, error) {
 	reqURL := c.buildURL(method)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(jsonBody))
@@ -441,7 +475,6 @@ func (c *Client) CallRaw(ctx context.Context, method string, jsonBody []byte) (*
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		c.breaker.Failure()
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -451,13 +484,17 @@ func (c *Client) CallRaw(ctx context.Context, method string, jsonBody []byte) (*
 		return nil, fmt.Errorf("failed to read response: %w", err)
 	}
 
+	if resp.StatusCode == http.StatusServiceUnavailable {
+		apiErr := ParseAPIError(respBody, resp.StatusCode, method)
+		return nil, apiErr
+	}
+
 	var response Response
 	if err := json.Unmarshal(respBody, &response); err != nil {
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
 	if response.Error != "" {
-		c.breaker.Failure()
 		return nil, &APIError{
 			Code:        ErrorCode(response.Error),
 			Description: response.ErrorD,
@@ -466,7 +503,6 @@ func (c *Client) CallRaw(ctx context.Context, method string, jsonBody []byte) (*
 		}
 	}
 
-	c.breaker.Success()
 	return &response, nil
 }
 

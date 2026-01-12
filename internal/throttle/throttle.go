@@ -49,13 +49,13 @@ func (l *Limiter) Acquire(ctx context.Context) error {
 // AcquireN waits until n tokens are available.
 func (l *Limiter) AcquireN(ctx context.Context, n int) error {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 
 	l.refill()
 
 	needed := float64(n)
 	if l.tokens >= needed {
 		l.tokens -= needed
+		l.mu.Unlock()
 		return nil
 	}
 
@@ -63,6 +63,7 @@ func (l *Limiter) AcquireN(ctx context.Context, n int) error {
 	waitDuration := time.Duration(deficit/l.drainRate*1000) * time.Millisecond
 
 	if waitDuration > l.maxWait {
+		l.mu.Unlock()
 		return ErrRateLimitExceeded
 	}
 
@@ -73,15 +74,16 @@ func (l *Limiter) AcquireN(ctx context.Context, n int) error {
 
 	select {
 	case <-ctx.Done():
-		l.mu.Lock()
 		return ctx.Err()
 	case <-timer.C:
 		l.mu.Lock()
 		l.refill()
 		if l.tokens >= needed {
 			l.tokens -= needed
+			l.mu.Unlock()
 			return nil
 		}
+		l.mu.Unlock()
 		return ErrRateLimitExceeded
 	}
 }
